@@ -5,7 +5,7 @@ description: >-
   single-file interactive HTML + JSON report. Use when auditing how well UI
   components are extracted, detecting repeated markup, near-duplicate
   components, bypassed shared components, or unused/oversized components in any
-  frontend codebase (React/TSX, Vue, Svelte, ERB, Angular, etc.).
+  frontend codebase.
 ---
 
 # Component Audit
@@ -24,7 +24,7 @@ Build an isolated, deterministic static analyzer and a self-contained single-fil
 
 Inspect the target repository before writing any analyzer code:
 
-1. Identify the frontend stack, template/component syntax, styling system (e.g., Tailwind utility classes vs CSS modules), and package/folder layout.
+1. Identify the frontend stack, template/component syntax, styling approach (utility classes or one class per set of styles), and package/folder layout.
 2. Measure file counts and locate noise sources: demos, stories, tests, generated files, icon/logo wrappers.
 3. Locate base UI packages/folders (where raw `<button>`, `<input>`, `<table>` are expected) and application entry points (for reachability/usage tracing).
 4. Resolve open forks with the user in one concise pass before building:
@@ -40,7 +40,7 @@ Inspect the target repository before writing any analyzer code:
 
 Create the tool outside the target repository with a single `config` module holding all thresholds and lists, and output both `<name>.json` and `<name>.html`.
 
-- Read [`references/analysis-algorithms.md`](references/analysis-algorithms.md) for stack-specific parser selection, the normalized markup tree, all five audit criteria, shared-logic comparison, and character-level match span extraction.
+- Read [`references/analysis-algorithms.md`](references/analysis-algorithms.md) for parser requirements, the normalized markup tree, all five audit criteria, shared-logic comparison, and character-level match span extraction.
 - Read [`references/report-schema.md`](references/report-schema.md) for the `ReportData` contract shared between the analyzer and the report app.
 
 Requirements:
@@ -52,12 +52,12 @@ Requirements:
 
 ### 3. Build the Self-Contained Report App
 
-Build the report viewer as an offline single-file HTML web app (React + Vite + shadcn/ui + `vite-plugin-singlefile`, or equivalent) that opens directly from disk via `file://` with zero network requests.
+Build the report viewer as an offline single-file HTML web app that opens directly from disk via `file://` with zero network requests.
 
-- Read [`references/report-app-ux.md`](references/report-app-ux.md) for the layout, treemap overview, master-detail views, diff viewer, global persisted highlight toggle, keyboard navigation, and URL hash state.
+- Read [`references/report-app-ux.md`](references/report-app-ux.md) for the visual style, layout, treemap overview, master-detail views, diff viewer, global persisted highlight toggle, keyboard navigation, and URL hash state.
 - Inject `{ report, sources }` into the built HTML via `<script type="application/json" id="report-data">` escaping `<` as `\u003c` (see [`references/report-schema.md`](references/report-schema.md)).
 
-**Done when:** the app builds to a single HTML file, the CLI embeds the real project data into it without errors, and every active audit section renders from `ReportData`.
+**Done when:** the app builds to a single HTML file, the CLI embeds the real project data into it without errors, every active audit section renders from `ReportData`, and the interface follows the visual style in `report-app-ux.md`.
 
 ### 4. Verify in Browser and Deliver
 

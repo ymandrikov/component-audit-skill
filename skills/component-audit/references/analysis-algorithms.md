@@ -2,31 +2,36 @@
 
 Reference for implementing the deterministic static analyzer across frontend stacks. Markup comparison follows the `erb_dedup` approach (multi-level normalized subtree matching + wrapper families + draft extraction).
 
-## 1. Parser Selection by Stack
+## 1. Parsing
 
-Prefer the target project's own compiler/parser so syntax extensions and version quirks parse identically to production:
+Choose a parser that meets three requirements. The project's own compiler usually does.
 
-| Stack | Parser | Notes |
-|---|---|---|
-| React / Solid / Preact (TSX/JSX) | Target project's `typescript` compiler API | Gives full AST, source offsets, import resolution, and type-based prop counts. |
-| Vue SFC | `@vue/compiler-sfc` + `@vue/compiler-dom` | Parse `<template>` for markup tree and `<script>` via TS/Babel for logic & imports. |
-| Svelte | `svelte/compiler` (`parse`) | Walk `html` fragment for markup and `instance` script for state/handlers. |
-| ERB / Rails templates | `herb` / `better_html` / `nokogiri` | Normalize ERB control blocks (`if`/`each`) into control nodes. |
-| Angular templates | `@angular/compiler` | Parse component templates + TypeScript class metadata. |
+- It reads the project's syntax exactly as the production build does.
+- It gives the start and end position of every tag, class, attribute, and piece of text in the original file. Line numbers alone are too coarse for highlighting.
+- It keeps conditions and loops, so they can become nodes of the tree.
 
-Use a single normalized AST (`Node`) regardless of stack so every downstream algorithm stays identical.
+Store positions as JavaScript string indices, because the report app slices the source with them. Byte offsets drift after the first non-ASCII character, and positions inside a template block need the block's own offset added.
+
+Convert every syntax to one normalized tree, so the algorithms below stay the same for any stack.
 
 ## 2. Normalized Markup Tree
 
-Convert each template/JSX root into a tree of `Node` objects with exact file byte/character offsets (`start`, `end`) and `parts: { key, start, end }[]` for every tag, class, attribute, and text token:
+Each template becomes a tree of nodes with `start`, `end`, and `parts: { key, start, end }[]` for every tag name, class, attribute, and text token.
 
-- **Node kinds:** `element` (HTML tag or component call), `control` (conditional/loop/fragment), `text`, `expression`.
-- **Ignored attributes:** strip noise attributes via regex (e.g., `/^(id|style|ref|key|aria-.*)$/`).
-- **Utility-class grouping (Tailwind / UnoCSS):** map utility classes into semantic groups (spacing, layout, typography, color, border, etc.) so `grouped` matching treats `p-2` and `p-4` as the same styling slot while keeping `exact` distinct.
-- **Three canonical digests per node:**
-  1. `exact` — tag/component name + exact sorted classes + exact attribute names/values + static text + children.
-  2. `grouped` — tag/component name + utility-class groups + attribute names + normalized text/expression placeholders + children.
-  3. `structure` — tag/component name + children structure only.
+- **Node kinds:** `element` (native tag), `component`, `control` (condition, loop, fragment), `text`, `expression`.
+- **Component identity:** the file and export a component comes from. Two components named `Button` from different files are different.
+- **Ignored attributes:** leave out noise such as `id`, `style`, `ref`, `key`, and `aria-*`.
+- **Style tokens:** collect the classes of an element wherever the project writes them, including strings inside class helpers and templates.
+- **Style groups:** map each token to the property it sets (padding, margin, background, font size), so `p-2` and `p-4` fall into one group while padding and margin stay apart. Keep variants such as `hover:` and `md:` as part of the group.
+- **Styling without utility classes:** when one class name stands for a whole set of styles, compare the declarations behind it. If they are out of reach, skip the `grouped` and wrapper rules and say so in the caveats.
+
+Each node gets three digests, from strictest to loosest. The contents of text, expressions, and attribute values never count, because copies usually differ exactly there. Only the kind of node does.
+
+| Digest | Compares, together with the children |
+|---|---|
+| `exact` | identity, style tokens, attribute names, and whether each value (the class list included) is fixed or computed |
+| `grouped` | identity, style groups |
+| `structure` | identity alone; a block shown on a condition equals the same block shown always |
 
 ## 3. Five Audit Criteria
 
@@ -46,7 +51,8 @@ Convert each template/JSX root into a tree of `Node` objects with exact file byt
 
 ### B. Similar Components
 - Filter components with markup size `>= componentMinNodes` (default `6`).
-- Represent each component's markup as a multiset/bag of normalized node features (tag + class groups) and compute pairwise similarity (e.g., Dice/cosine/Jaccard on multisets).
+- Describe each component's markup as a multiset of features: every parent–child pair of nodes, and every element with its style groups.
+- Compare two multisets with the Dice coefficient: `2 × shared / (size A + size B)`. The threshold below belongs to this formula; another coefficient needs its own threshold.
 - Keep pairs with similarity `>= componentSimilarity` (default `0.7`) and merge touching pairs into connected sets (`C01`, `C02`, ...).
 - Sort sets and pairs deterministically by descending similarity, then component ID.
 
@@ -56,14 +62,16 @@ Use both signals together — hand-written markup often differs structurally fro
 2. **Raw native elements:** flag `nativeTags` (default `['table', 'button', 'input']`) appearing outside `basePackages`.
 
 ### D. Unused Components
-- Build a static import graph (including dynamic imports and re-exports) across all project files, including demo/story packages.
-- Trace reachability from `entryPoints` without crossing into `demoPackages` → `application`.
-- Trace reachability from `demoPackages` → `demos`.
-- Classify each component:
-  - `application` — reachable from app entry points.
-  - `demos` — imported only by demo/story files.
-  - `unused-code` — imported only by unreachable files.
-  - `none` — never imported anywhere.
+Usage belongs to a component, not to its file: one file can export both used and unused components.
+
+1. Build an import graph across all project files, including demos. Count dynamic imports and re-exports.
+2. Find the files reachable from `entryPoints` without passing through demos, and the files reachable from demos.
+3. For each component, list the files that import that particular export, or the whole module.
+4. Take the first status that fits:
+   - `application` — an importer is reachable from an entry point, or the component is an entry point itself.
+   - `demos` — an importer is reachable from demos.
+   - `unused-code` — it has importers, and none of them is reachable.
+   - `none` — nothing imports it.
 
 ### E. Component Size & Complexity
 Measure four metrics per component: `lines`, `elements` (markup nodes), `state` (state/reactive hooks, refs, signals, `data()`), and `parameters` (props/inputs). Compute the `sizePercentile` (default `0.9`, top 10%) threshold per metric across all analysed components and record `aboveLimit: SizeMeasure[]` on each component.
@@ -73,7 +81,7 @@ Measure four metrics per component: `lines`, `elements` (markup nodes), `state` 
 For each repeated-markup group (spanning multiple components) and each similar-component set, compare the owning components' non-markup logic:
 - **Shared state:** state/reactive hook names or store selectors used in `>= 2` components.
 - **Shared calls:** API/helper/hook calls used in `>= 2` components.
-- **Similar functions:** normalize handler/helper function bodies into token streams (ignoring local identifier names) and report pairs above `functionSimilarity` (default `0.7`) with at least `functionMinTokens` (default `20`).
+- **Similar functions:** compare pairs of neighbouring tokens with the same Dice coefficient, ignoring comments and the contents of strings, and report functions above `functionSimilarity` (default `0.7`) with at least `functionMinTokens` (default `20`).
 
 ## 5. Character-Level Match Spans (`Span[]`)
 

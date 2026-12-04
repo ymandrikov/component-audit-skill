@@ -11,7 +11,7 @@ export type SizeMeasure = 'lines' | 'elements' | 'state' | 'parameters';
 
 export type Range = { file: string; line: number; endLine: number };
 export type Place = Range & { component: string }; // component ID from Report.components
-export type Span = [start: number, end: number];   // character offsets in file
+export type Span = [start: number, end: number];   // JavaScript string indices in the file
 export type MatchedPlace = Place & { repeated: Span[] };
 
 export type DraftParameter = {
@@ -37,6 +37,8 @@ export type GroupReport = {
   sharedLogic?: LogicReport;
   nested: GroupReport[];
 };
+
+export type DiffLine = { type: 'same' | 'removed' | 'added'; text: string };
 
 export type SimilarReport = {
   id: string;                 // e.g. C01

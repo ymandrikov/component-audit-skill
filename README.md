@@ -10,7 +10,7 @@ npx skills add ymandrikov/component-audit-skill
 
 ## What the Skill Covers
 
-1. **Scout & Scope** — inspect the target codebase (React/TSX, Vue, Svelte, ERB, Angular, etc.), locate noise (demos, tests, icons, logos), base UI packages, and entry points, and agree on scope before writing code.
+1. **Scout & Scope** — inspect the target codebase, locate noise (demos, tests, icons, logos), base UI packages, and entry points, and agree on scope before writing code.
 2. **Deterministic Static Analyzer** — lives outside the target repository, runs without LLMs or network access, produces reproducible JSON + character-level match spans (`Span[]`) across five criteria:
    - Repeated markup (3 strictness levels + wrapper families + draft extraction)
    - Similar components (pairwise markup similarity + diffs)
